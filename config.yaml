@@ -1,0 +1,58 @@
+# Configuration for the full experiment run.
+# Paths are relative to the project folder unless absolute.
+
+data_dir: "data"            # folder holding the downloaded files (zips are fine, no need to extract)
+results_dir: "results"      # everything the run produces goes here
+n_jobs: 2                   # parallel workers (set to your CPU core count minus one)
+
+datasets: [creditcard, baf, unsw, cicids2017]
+detectors: [iforest, lof, ocsvm, autoencoder, ecod]
+
+split:
+  seed: 0                   # fixed: every run sees the same train/test data
+  n_train: 10000            # normal records used for training
+  n_test: 10000             # records in the test set
+  test_contamination: 0.05  # share of anomalies in the test set
+  cic_read_fraction: 0.15   # CIC-IDS2017 is 2.8M rows; read a stratified 15% to save memory
+
+explain:
+  n_explain: 100            # anomalies explained per run (same records every run)
+  n_background: 30          # background rows for KernelSHAP
+  shap_nsamples: 500        # coalitions per explained record
+  lime_num_samples: 1000
+  top_k: 5                  # k used for top-k overlap and deletion tests
+
+detector_params:
+  ocsvm_max_train: 3000     # OCSVM is trained on a random subset of this size
+  lof_max_train: 5000       # LOF is trained on a random subset of this size
+  lof_n_neighbors: 20
+  iforest_n_estimators: 100
+  ocsvm_nu: 0.05
+  ae_max_iter: 200
+
+experiments:
+  stability:
+    seeds: 30
+    noise_levels: [0.0, 0.25, 0.5, 1.0]   # extra noise features as a share of the real ones
+    noise_level_seeds: 10                 # runs per noise level above 0
+  agreement:
+    seeds: 10                             # runs with LIME as well as SHAP (noise level 0)
+  budget:
+    nsamples: [100, 500, 2000]            # KernelSHAP sampling budgets to compare
+    shap_seeds: 5                         # repeats per budget, model fixed
+  drift:
+    dataset: baf
+    seeds: 10
+    train_months: [0, 1, 2]
+    test_months: [3, 4, 5, 6, 7]
+    n_test_per_month: 5000
+
+# Settings used with --quick (a short smoke test, a few minutes)
+quick:
+  split: {n_train: 2000, n_test: 2000}
+  explain: {n_explain: 10, n_background: 10, shap_nsamples: 100, lime_num_samples: 300}
+  experiments:
+    stability: {seeds: 3, noise_levels: [0.0, 0.5], noise_level_seeds: 2}
+    agreement: {seeds: 2}
+    budget: {nsamples: [50, 200], shap_seeds: 2}
+    drift: {seeds: 2, n_test_per_month: 1500}
