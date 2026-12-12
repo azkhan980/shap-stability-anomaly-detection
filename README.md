@@ -10,6 +10,8 @@ Anomaly detectors in banking and security are often paired with SHAP so that ana
 4. **SHAP vs LIME.** Do two popular explainers agree on the same record?
 5. **Drift.** As the data changes month by month, do explanations shift away from the training-period baseline, and how does that compare with the change in accuracy?
 
+A TreeSHAP check re-explains the Isolation Forest models with exact TreeSHAP, which has no sampling noise, to confirm whether its instability comes from the model or from the KernelSHAP estimator.
+
 A sixth experiment separates two sources of instability: noise in KernelSHAP's own sampling (model and background fixed, only the explainer seed changes) and rerunning the whole pipeline with a new seed (new model, new background sample, new coalitions). ECOD is deterministic, so for ECOD the gap between the two shows the effect of the background sample alone.
 
 ## Datasets
@@ -60,6 +62,7 @@ Other options:
 ```bash
 python run_all.py --datasets unsw creditcard   # only some datasets
 python run_all.py --skip-drift --skip-budget   # leave out experiments
+python run_all.py --only-treeshap              # add the TreeSHAP check to a finished run
 python run_all.py --report-only                # rebuild tables and figures from finished runs
 ```
 
@@ -80,6 +83,7 @@ When running a subset with `--datasets`, the tables are rewritten for that subse
 - Noise: share of attribution mass on injected noise features, and share of records whose top-5 contains a noise feature. Noise features are N(0, 1) columns added at 25%, 50% and 100% of the real feature count, generated once per level so every run sees the same noise.
 - Faithfulness: each record's top-5 positive features are replaced with values from the background records, the score drop is averaged across background rows, and the same is done for 5 random features. The gap between the two drops is divided by the standard deviation of test scores.
 - SHAP vs LIME: Spearman correlation of absolute attributions, top-5 Jaccard, and sign agreement on SHAP's top-5.
+- TreeSHAP check: the same Isolation Forest models (same seeds and noise levels) explained with exact TreeSHAP. TreeSHAP explains the forest's mean path length rather than the score, so its values are negated and only rankings and signs are compared with KernelSHAP; the comparison uses paired Wilcoxon tests with Holm correction.
 - Drift (BAF): train on months 0 to 2, test on months 3 to 7 separately. Explanations of each month's anomalies are compared with explanations of held-out anomalies from the training months.
 
 **Statistics.** Friedman tests across detectors (blocks = seeds) with Holm-corrected pairwise Wilcoxon tests, and Wilcoxon tests of each noise level against no noise on matching seeds, with Holm correction within each family.
@@ -100,6 +104,10 @@ The full run (30 seeds per detector at no added noise, 10 seeds at each noise le
 
 ![Explanation agreement with the training period, by month](results/figures/fig_drift_explanation.png)
 
+**The instability is in the model, not the estimator.** Re-explaining the same Isolation Forest models with exact TreeSHAP, which has no sampling noise, barely changes the picture. Top-5 overlap across seeds rises only from 0.31 to 0.32 (Credit Card Fraud), 0.41 to 0.49 (BAF), 0.36 to 0.43 (UNSW-NB15) and 0.26 to 0.28 (CIC-IDS2017), and exact TreeSHAP puts noise features in the top 5 just as often (92% on BAF at 100% added noise, the same as KernelSHAP). KernelSHAP's rankings agree closely with the exact values (mean Spearman 0.71 to 0.95), so for Isolation Forest the problem is retraining, not the explainer.
+
+![TreeSHAP vs KernelSHAP for Isolation Forest](results/figures/fig_treeshap_vs_kernelshap.png)
+
 **SHAP and LIME often disagree.** Mean rank agreement between the two ranges from -0.16 to 0.74 across datasets and detectors, and SHAP explanations were more faithful than LIME's in the deletion test in every case.
 
 **Limitations.** All unsupervised detectors are weak on BAF (ROC-AUC 0.50 to 0.58), which is typical for this dataset. For the autoencoder on UNSW-NB15 and CIC-IDS2017, removing SHAP's top features beat removing random ones in only about half of the records, so those explanations are close to uninformative.
@@ -115,6 +123,7 @@ results/
 │   ├── shap_lime_agreement.csv
 │   ├── sampling_budget.csv          stability with the model fixed, per KernelSHAP budget
 │   ├── instability_sources.csv      sampling-only vs full-rerun overlap
+│   ├── treeshap_summary.csv, treeshap_runs.csv, treeshap_vs_kernelshap_tests.csv
 │   ├── drift.csv, drift_summary.csv
 │   └── statistical_tests.csv
 ├── figures/                         PNG (300 dpi) and PDF

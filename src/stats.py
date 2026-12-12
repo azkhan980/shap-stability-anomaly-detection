@@ -121,3 +121,35 @@ def instability_sources(groups, budget, default_nsamples):
     m["overlap_lost_to_rerun"] = (m.instance_jaccard_topk_shap_sampling_only
                                   - m.instance_jaccard_topk_full_rerun)
     return m
+
+
+def treeshap_vs_kernelshap(tree_runs, runs, metrics=("run_instance_jaccard", "noise_in_topk_rate",
+                                                     "faithfulness_gap")):
+    """Isolation Forest only: TreeSHAP vs KernelSHAP on the same models
+    (matched by dataset, noise level and seed), Wilcoxon signed-rank tests with
+    Holm correction within each dataset and metric."""
+    k = runs[runs.detector == "iforest"]
+    rows = []
+    for (ds, metric), _ in pd.DataFrame([(d, m) for d in tree_runs.dataset.unique() for m in metrics],
+                                        columns=["d", "m"]).groupby(["d", "m"]):
+        fam = []
+        for lvl in sorted(tree_runs[tree_runs.dataset == ds].noise_level.unique()):
+            if metric == "noise_in_topk_rate" and lvl == 0:
+                continue
+            a = tree_runs[(tree_runs.dataset == ds) & (tree_runs.noise_level == lvl)].set_index("seed")[metric]
+            b = k[(k.dataset == ds) & (k.noise_level == lvl)].set_index("seed")[metric]
+            common = a.index.intersection(b.index)
+            stat, p = _wilcoxon(a.loc[common], b.loc[common])
+            fam.append({"dataset": ds, "metric": metric, "noise_level": lvl, "n_pairs": len(common),
+                        "treeshap_mean": float(a.loc[common].mean()),
+                        "kernelshap_mean": float(b.loc[common].mean()),
+                        "statistic": stat, "p_value": p})
+        ps = [f["p_value"] for f in fam]
+        ok = [i for i, v in enumerate(ps) if not np.isnan(v)]
+        adj = np.full(len(ps), np.nan)
+        if ok:
+            adj[ok] = holm([ps[i] for i in ok])
+        for f, pa in zip(fam, adj):
+            f["p_holm"] = pa
+        rows.extend(fam)
+    return pd.DataFrame(rows)

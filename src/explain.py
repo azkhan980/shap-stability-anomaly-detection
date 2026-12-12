@@ -44,3 +44,19 @@ def lime_values(score_fn, X_explain, X_reference, feature_names, num_samples, se
 def background_sample(X_train, n, seed):
     rng = np.random.default_rng(seed)
     return X_train[rng.choice(len(X_train), size=min(n, len(X_train)), replace=False)]
+
+
+def tree_shap_iforest(iforest_model, X_explain):
+    """Exact TreeSHAP attributions for a fitted scikit-learn IsolationForest.
+
+    TreeSHAP explains the forest's average path length, which falls as a
+    record becomes more anomalous. The values are negated so that, as with
+    KernelSHAP on the anomaly score, a positive attribution pushes the record
+    towards being flagged. The units differ from KernelSHAP's (path length vs
+    score), so only rankings and signs are compared between the two.
+    """
+    import shap
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sv = shap.TreeExplainer(iforest_model).shap_values(X_explain)
+    return -np.asarray(sv, dtype=float).reshape(len(X_explain), -1)

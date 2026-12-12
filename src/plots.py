@@ -127,7 +127,33 @@ def budget_plot(budget, out):
     _save(fig, out, "fig_sampling_budget")
 
 
-def make_all(groups, runs, agree, drift, budget, out):
+def treeshap_plot(tree_groups, groups, out):
+    if tree_groups is None or tree_groups.empty:
+        return
+    k = groups[groups.detector == "iforest"]
+    ds_list = [d for d in DATASET_NAMES if d in set(tree_groups.dataset)]
+    top = max(tree_groups.noise_level)
+    panels = [("instance_jaccard_topk", 0.0, "Top-5 overlap across seeds\n(no added noise)"),
+              ("noise_in_topk_rate_mean", top, f"Explanations with noise in top 5\n({100 * top:g}% added noise)")]
+    series = [("KernelSHAP", "#257de0", k), ("TreeSHAP (exact)", "#f47230", tree_groups)]
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.0))
+    x = np.arange(len(ds_list))
+    for ax, (col, lvl, title) in zip(axes, panels):
+        for i, (name, color, df) in enumerate(series):
+            h = df[df.noise_level == lvl].set_index("dataset").reindex(ds_list)
+            ax.bar(x + (i - 0.5) * 0.38, h[col], width=0.36, color=color)
+        ax.set_xticks(x)
+        ax.set_xticklabels([DATASET_NAMES[d].replace(" Fraud", "\nFraud") for d in ds_list], fontsize=8)
+        ax.set_ylim(0, 1)
+        ax.set_title(title, color=TEXT)
+        ax.grid(axis="x", visible=False)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c, _ in series]
+    fig.legend(handles, [n for n, _, _ in series], loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.04))
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    _save(fig, out, "fig_treeshap_vs_kernelshap")
+
+
+def make_all(groups, runs, agree, drift, budget, out, tree_groups=None):
     lines_by_noise(groups, "roc_auc_mean", "ROC-AUC", out, "fig_auc_vs_noise", err="roc_auc_std")
     lines_by_noise(groups, "instance_jaccard_topk", "Top-k explanation overlap across seeds",
                    out, "fig_stability_vs_noise")
@@ -138,3 +164,4 @@ def make_all(groups, runs, agree, drift, budget, out):
     grouped_bars(agree, "spearman_abs", "SHAP-LIME rank agreement (Spearman)", out, "fig_shap_lime_agreement")
     drift_plots(drift, out)
     budget_plot(budget, out)
+    treeshap_plot(tree_groups, groups, out)

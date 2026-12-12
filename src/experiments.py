@@ -13,7 +13,7 @@ from joblib import Parallel, delayed
 
 from .data import add_noise_features, load_raw, make_drift_splits, make_split
 from .detectors import make_detector
-from .explain import background_sample, lime_values, shap_values
+from .explain import background_sample, lime_values, shap_values, tree_shap_iforest
 from .metrics import (agreement, deletion_faithfulness, detection_scores, explanation_shift,
                       noise_attribution, stability)
 
@@ -174,6 +174,75 @@ def run_budget(cfg, dataset, raw):
                          "shap_seconds_mean": float(np.mean([m["shap_seconds"] for _, m in res])),
                          **summary})
     return rows
+
+
+# --------------------------------------------------------------------------
+# TreeSHAP check for Isolation Forest
+# --------------------------------------------------------------------------
+def _treeshap_task(cache, kernel_cache, X_train, X_test, y_test, explain_idx, noise_idx,
+                   seed, level, ecfg, dparams):
+    if os.path.exists(cache):
+        return _load(cache)
+    det = make_detector("iforest", seed, dparams).fit(X_train)   # same model as the KernelSHAP run
+    s_test = det.score(X_test)
+    X_exp = X_test[explain_idx]
+    t0 = time.time()
+    phi = tree_shap_iforest(det.m, X_exp)
+    meta = {"seed": seed, "noise_level": level, "treeshap_seconds": time.time() - t0,
+            **detection_scores(y_test, s_test)}
+    meta.update(noise_attribution(phi, noise_idx, ecfg["top_k"]))
+    bg = background_sample(X_train, ecfg["n_background"], seed)
+    meta.update(deletion_faithfulness(det.score, X_exp, phi, bg, float(np.std(s_test)),
+                                      ecfg["top_k"], seed))
+    if os.path.exists(kernel_cache):
+        phi_k = _load(kernel_cache)[0]["phi"]
+        meta["vs_kernelshap"] = agreement(phi, phi_k, ecfg["top_k"])
+    _save(cache, {"phi": phi}, meta)
+    return {"phi": phi}, meta
+
+
+def run_treeshap(cfg, dataset, raw):
+    """Re-explain the exact Isolation Forest models of the stability experiment
+    with TreeSHAP, which has no sampling noise. Any instability left across
+    seeds therefore comes from the model, not from the explainer."""
+    df, y, _ = raw
+    s, e, x = cfg["split"], cfg["explain"], cfg["experiments"]
+    split = make_split(dataset, df, y, s["n_train"], s["n_test"], s["test_contamination"],
+                       e["n_explain"], seed=s["seed"])
+    run_rows, group_rows = [], []
+    for level in x["stability"]["noise_levels"]:
+        Xtr, Xte, names, noise_idx = add_noise_features(split.X_train, split.X_test, level,
+                                                        split.feature_names)
+        n_seeds = x["stability"]["seeds"] if level == 0 else x["stability"]["noise_level_seeds"]
+        tasks = []
+        for seed in range(n_seeds):
+            tag = f"iforest_noise{level:g}_seed{seed}"
+            tasks.append(delayed(_treeshap_task)(
+                _cache_path(cfg["results_dir"], "treeshap", dataset, tag),
+                os.path.join(cfg["results_dir"], "cache", "stability", dataset, tag + ".npz"),
+                Xtr, Xte, split.y_test, split.explain_idx, noise_idx, seed, level, e,
+                cfg["detector_params"]))
+        _log(f"{dataset}: TreeSHAP, noise level {level:g}, {len(tasks)} runs")
+        res = sorted(Parallel(n_jobs=cfg["n_jobs"])(tasks), key=lambda r: r[1]["seed"])
+        summary, per_run = stability([a["phi"] for a, _ in res], e["top_k"])
+        for i, (_, m) in enumerate(res):
+            row = {"dataset": dataset, **{k: v for k, v in m.items() if k != "vs_kernelshap"},
+                   "run_instance_jaccard": float(per_run["run_instance_jaccard"][i])}
+            for k, v in m.get("vs_kernelshap", {}).items():
+                row[f"vs_kernelshap_{k}"] = v
+            run_rows.append(row)
+        runs = pd.DataFrame(run_rows[-len(res):])
+        g = {"dataset": dataset, "noise_level": level, "n_runs": len(res),
+             "roc_auc_mean": runs.roc_auc.mean(), **summary,
+             "noise_in_topk_rate_mean": runs.noise_in_topk_rate.mean(),
+             "noise_mass_mean": runs.noise_mass.mean(),
+             "faithfulness_gap_mean": runs.faithfulness_gap.mean(),
+             "faithfulness_win_rate_mean": runs.faithfulness_win_rate.mean()}
+        if "vs_kernelshap_spearman_abs" in runs:
+            g["vs_kernelshap_spearman_abs"] = runs.vs_kernelshap_spearman_abs.mean()
+            g["vs_kernelshap_jaccard_topk"] = runs.vs_kernelshap_jaccard_topk.mean()
+        group_rows.append(g)
+    return run_rows, group_rows
 
 
 # --------------------------------------------------------------------------
