@@ -66,7 +66,7 @@ python run_all.py --only-treeshap              # add the TreeSHAP check to a fin
 python run_all.py --report-only                # rebuild tables and figures from finished runs
 ```
 
-Set `n_jobs` in `config.yaml` to the number of CPU cores you can spare. The full run takes roughly 6 to 7 hours on 2 cores and under 2 hours on 8. Every finished run is saved under `results/cache/`, so if the job stops, run the same command again and it carries on from where it was. Quick-mode output goes to `results_quick/` and never mixes with the full results.
+Set `n_jobs` in `config.yaml` to the number of CPU cores you can spare. The full run took about 6 hours on an 8-core PC (7 parallel workers); expect it to take longer on fewer cores. Every finished run is saved under `results/cache/`, so if the job stops, run the same command again and it carries on from where it was. Quick-mode output goes to `results_quick/` and never mixes with the full results.
 
 When running a subset with `--datasets`, the tables are rewritten for that subset only. Run the full command afterwards; cached runs load in seconds, so this costs almost nothing.
 
